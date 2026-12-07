@@ -1,0 +1,166 @@
+// Run with: node test-server.js
+// Checks sign-in verification, then plays a full lobby game over HTTP with several players.
+'use strict';
+const assert = require('assert');
+const crypto = require('crypto');
+const { createApp } = require('./server.js');
+const { googleVerifier, sessions } = require('./auth.js');
+
+const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+async function checkAuth() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };
+  const verify = googleVerifier('my-app', async () => ({ keys: [jwk], ttl: 60000 }));
+  const claims = { iss: 'https://accounts.google.com', aud: 'my-app', sub: '42', given_name: 'Wa', exp: Date.now() / 1000 + 60 };
+  const token = (payload, header = { alg: 'RS256', kid: 'k1' }) => {
+    const body = `${b64(header)}.${b64(payload)}`;
+    return `${body}.${crypto.sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')}`;
+  };
+
+  assert.strictEqual((await verify(token(claims))).id, '42');
+  await assert.rejects(verify(token({ ...claims, aud: 'other-app' })), /another app/);
+  await assert.rejects(verify(token({ ...claims, exp: 1 })), /expired/);
+  await assert.rejects(verify(token({ ...claims, iss: 'evil.example' })), /issuer/);
+  await assert.rejects(verify(token(claims, { alg: 'none', kid: 'k1' })), /algorithm/);
+  const forged = token(claims).split('.');
+  forged[1] = b64({ ...claims, sub: 'someone-else' });
+  await assert.rejects(verify(forged.join('.')), /signature/);
+
+  const s = sessions('secret');
+  const good = s.issue('42');
+  assert.strictEqual(s.read(good), '42');
+  assert.strictEqual(s.read(good.replace('42', '43')), null);
+  assert.strictEqual(sessions('other').read(good), null);
+}
+
+async function checkGame() {
+  // Stand-in for Google, used only by this test.
+  const verify = async (name) => {
+    if (!name) throw new Error('no credential');
+    return { id: 'id' + name, name, picture: '' };
+  };
+  const server = createApp({ verify, delays: { bot: 2, clean: 2, thulla: 2, away: 40 } });
+  await new Promise((done) => server.listen(0, done));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const post = async (path, body, token) => {
+    const res = await fetch(base + path, {
+      method: 'POST',
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, ...(await res.json()) };
+  };
+
+  async function player(name) {
+    const { token } = await post('/api/login', { credential: name });
+    const abort = new AbortController();
+    const res = await fetch(base + '/api/events', { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal });
+    const p = { name, token, state: null, thullas: new Set(), onState: null, close: () => abort.abort() };
+    p.act = (type, extra) => post('/api/action', { type, ...extra }, token);
+    (async () => {
+      let buffer = '';
+      try {
+        for await (const chunk of res.body) {
+          buffer += Buffer.from(chunk).toString('utf8');
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          for (const line of lines) {
+            const message = JSON.parse(line);
+            if (message.type !== 'state') continue;
+            p.state = message;
+            if (p.onState) p.onState(message);
+          }
+        }
+      } catch (e) {
+        if (e.name !== 'AbortError') throw e;
+      }
+    })();
+    await until(() => p.state);
+    return p;
+  }
+
+  async function until(check, ms = 20000) {
+    const end = Date.now() + ms;
+    while (!check()) {
+      assert.ok(Date.now() < end, 'timed out');
+      await new Promise((done) => setTimeout(done, 3));
+    }
+  }
+
+  // No account without Google, and no access without an account.
+  assert.strictEqual((await post('/api/login', {})).status, 401);
+  assert.strictEqual((await post('/api/action', { type: 'create' })).status, 401);
+  assert.strictEqual((await post('/api/action', { type: 'create' }, 'id.9999999999999.fake')).status, 401);
+  for (const secret of ['/server.js', '/config.json', '/data/accounts.json', '/..%2fserver.js']) {
+    assert.strictEqual((await fetch(base + secret)).status, 404, secret);
+  }
+
+  const host = await player('Host');
+  const friend = await player('Friend');
+  const third = await player('Third');
+  await host.act('create');
+  await until(() => host.state.room);
+  const { code } = host.state.room;
+  assert.match(code, /^[A-Z2-9]{5}$/);
+
+  assert.match((await friend.act('join', { code: 'ZZZZZ0' })).error, /No lobby/);
+  await friend.act('join', { code: code.toLowerCase() });
+  assert.match((await host.act('start')).error, /at least 3/);
+  await third.act('join', { code });
+  assert.match((await friend.act('start')).error, /Only the host/);
+  await host.act('addBot');
+  await until(() => friend.state.room && friend.state.room.seats.length === 4);
+
+  const people = [host, friend, third];
+  let leaks = 0;
+  for (const p of people) {
+    p.onState = ({ room }) => {
+      const game = room && room.game;
+      if (!game) return;
+      // You get your own cards and nobody else's.
+      if (game.hand.length !== game.players[room.you].count) leaks++;
+      if (game.players.some((q) => 'hand' in q)) leaks++;
+      if (game.events.some((e) => e.kind === 'draw' && e.card && e.p !== room.you)) leaks++;
+      for (const e of game.events) if (e.kind === 'thulla') p.thullas.add(e.seq);
+      if (game.legal.length && p.last !== JSON.stringify([game.round, game.events.at(-1).seq])) {
+        p.last = JSON.stringify([game.round, game.events.at(-1).seq]);
+        p.act('play', { card: game.legal[0] });
+      }
+    };
+  }
+
+  await host.act('start');
+  await until(() => people.every((p) => p.state.room.phase === 'over'));
+  assert.strictEqual(leaks, 0);
+  assert.deepStrictEqual([...host.thullas], [...friend.thullas], 'everyone hears the same thullas');
+  assert.match((await friend.act('join', { code: 'NOPE1' })).error, /No lobby/);
+  assert.strictEqual(host.state.me.played, 1);
+
+  // A disconnected player is covered by a computer so the game still finishes.
+  third.onState = null;
+  third.close();
+  await host.act('start');
+  await until(() => host.state.room.phase === 'over' && host.state.room.game.round === 2);
+
+  // Leaving mid-lobby hands the host role on.
+  await host.act('backToLobby');
+  await until(() => friend.state.room.phase === 'lobby');
+  await host.act('leave');
+  await until(() => friend.state.room.host && !host.state.room);
+
+  people.forEach((p) => p.close());
+  server.closeAllConnections();
+  await new Promise((done) => server.close(done));
+}
+
+(async () => {
+  await checkAuth();
+  await checkGame();
+  console.log('Sign-in, lobby and online game checks passed.');
+  process.exit(0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

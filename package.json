@@ -1,0 +1,12 @@
+{
+  "name": "thulla",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Online Thulla (Bhabhi) card game with Google sign-in and lobby codes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-server.js"
+  },
+  "engines": { "node": ">=18" }
+}
