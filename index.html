@@ -11,11 +11,11 @@
   <header>
     <h1><span>♠</span> Thulla</h1>
     <div class="actions">
-      <button id="voiceBtn" type="button" hidden>🎧 Join voice</button>
+      <button id="voiceBtn" type="button" hidden>🎧 Join call</button>
       <button id="micBtn" type="button" hidden></button>
+      <button id="camBtn" type="button" hidden></button>
       <button id="soundBtn" type="button"></button>
       <button id="rulesBtn" type="button">Rules</button>
-      <button id="historyBtn" type="button" hidden>History</button>
       <button id="leaveBtn" type="button" hidden>Leave</button>
       <button id="logoutBtn" type="button" hidden>Sign out</button>
     </div>
@@ -35,16 +35,6 @@
   <section id="home" class="screen" hidden>
     <div class="panel">
       <div id="profile"></div>
-      <label>Number of players
-        <select id="sizeInput">
-          <option value="3">3 players</option>
-          <option value="4" selected>4 players</option>
-          <option value="5">5 players</option>
-          <option value="6">6 players</option>
-          <option value="7">7 players</option>
-          <option value="8">8 players</option>
-        </select>
-      </label>
       <label class="check">
         <input id="drawInput" type="checkbox" checked>
         <span>If you win a trick with your last card, draw one from the discard pile and lead it</span>
@@ -104,7 +94,7 @@
     <form method="dialog">
       <h2>How to play</h2>
       <ol>
-        <li>All cards are dealt out (52 per deck). Ace is high, 2 is low. There are no trumps.</li>
+        <li>3 to 16 players. All cards are dealt out (52 per deck). Ace is high, 2 is low. There are no trumps.</li>
         <li>With more than one deck, if two identical cards are highest, the one played first wins. Only one Ace of Spades starts the game.</li>
         <li>Whoever holds the <b>Ace of Spades</b> starts with it. Everyone plays a spade if they have one, otherwise any card. This first trick is thrown away with no penalty, and the Ace player leads again.</li>
         <li>After that, the leader plays any card. Everyone else, going clockwise, <b>must follow the same suit</b> if they can.</li>
@@ -116,14 +106,6 @@
         <li>If someone loses connection, a computer plays their cards until they return.</li>
       </ol>
       <button class="primary">Got it</button>
-    </form>
-  </dialog>
-
-  <dialog id="history">
-    <form method="dialog">
-      <h2>History</h2>
-      <ul id="log"></ul>
-      <button class="primary">Close</button>
     </form>
   </dialog>
 

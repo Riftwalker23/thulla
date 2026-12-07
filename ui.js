@@ -27,14 +27,44 @@
     send: (type, extra) => act(type, extra),
     notify: (text) => notify(text),
     iceServers: () => iceServers,
-    onChange: () => renderVoiceButtons(),
+    onChange: () => {
+      renderVoiceButtons();
+      // Camera pictures sit next to the names, so redraw those.
+      if (room && room.phase === 'lobby') renderLobby();
+      else if (room && room.game) renderSeats();
+    },
+    onSpeaking: (peers) => {
+      speaking = peers;
+      markSpeaking();
+    },
   });
+
+  let speaking = new Set();  // peer ids of whoever is talking right now
+
+  function markSpeaking() {
+    for (const el of document.querySelectorAll('[data-peer]')) el.classList.toggle('speaking', speaking.has(el.dataset.peer));
+  }
+
+  /* A player's live camera if you can see it, otherwise their picture. */
+  function face(i) {
+    const seat = room.seats[i];
+    const mine = i === room.you;
+    if (!voice.active || !(mine ? voice.camera : seat.camera)) return avatar(seat);
+    return voice.videoFor(mine ? 'me' : seat.peer);
+  }
+
+  // A video that was moved while redrawing may need a nudge to keep running.
+  function resumeVideos() {
+    for (const video of document.querySelectorAll('video')) if (video.srcObject && video.paused) video.play().catch(() => {});
+  }
 
   function renderVoiceButtons() {
     $('voiceBtn').hidden = !room;
-    $('voiceBtn').textContent = voice.active ? '📴 Leave voice' : '🎧 Join voice';
+    $('voiceBtn').textContent = voice.active ? '📴 Leave call' : '🎧 Join call';
     $('micBtn').hidden = !room || !voice.active;
     $('micBtn').textContent = voice.muted ? '🙊 Unmute' : '🎤 Mute';
+    $('camBtn').hidden = !room || !voice.active;
+    $('camBtn').textContent = voice.camera ? '🚫 Camera off' : '📷 Camera on';
   }
 
   /* ---------- sound ---------- */
@@ -210,12 +240,10 @@
 
   function show(screen) {
     for (const id of ['signin', 'home', 'lobby', 'game']) $(id).hidden = id !== screen;
-    $('historyBtn').hidden = screen !== 'game';
     $('leaveBtn').hidden = screen !== 'game' && screen !== 'lobby';
     $('logoutBtn').hidden = screen !== 'home';
     if (screen !== 'game') {
       if ($('over').open) $('over').close();
-      if ($('history').open) $('history').close();
     }
   }
 
@@ -258,8 +286,9 @@
     room.seats.forEach((seat, i) => {
       const li = document.createElement('li');
       const tags = [i === room.you ? 'you' : '', seat.host ? 'host' : '', seat.away ? 'disconnected' : ''].filter(Boolean);
-      if (seat.voice) tags.push('🎤');
-      li.append(avatar(seat), element('span', seat.name + (tags.length ? ` (${tags.join(', ')})` : ''), 'grow'));
+      if (seat.voice) tags.push(seat.camera ? '🎤📷' : '🎤');
+      li.dataset.peer = seat.peer;
+      li.append(face(i), element('span', seat.name + (tags.length ? ` (${tags.join(', ')})` : ''), 'grow'));
       if (room.host && i !== room.you) {
         const remove = element('button', 'Remove');
         remove.type = 'button';
@@ -268,17 +297,21 @@
       }
       list.append(li);
     });
-    const full = room.seats.length >= room.size;
+    const count = room.seats.length;
+    const enough = count >= T.MIN_PLAYERS;
     $('hostControls').hidden = !room.host;
-    $('botBtn').disabled = full;
-    $('startBtn').disabled = !full;
-    // The deck choice appears once everyone has joined.
-    $('deckRow').hidden = !full;
+    $('botBtn').disabled = count >= T.MAX_PLAYERS;
+    $('startBtn').disabled = !enough;
+    // The deck choice appears once there are enough players for a game.
+    $('deckRow').hidden = !enough;
     $('deckInput').value = String(room.decks);
     $('deckInput').disabled = !room.host;
-    $('lobbyHint').textContent = !full
-      ? `${room.seats.length} of ${room.size} players joined.`
-      : room.host ? 'Everyone is here. Choose the decks and start.' : 'Everyone is here. Waiting for the host to start…';
+    const joined = `${count} player${count === 1 ? '' : 's'} joined.`;
+    $('lobbyHint').textContent = !enough
+      ? `${joined} At least ${T.MIN_PLAYERS} are needed.`
+      : room.host ? `${joined} When everyone is here, choose the decks and start.` : `${joined} Waiting for the host to start…`;
+    markSpeaking();
+    resumeVideos();
   }
 
   /* ---------- table ---------- */
@@ -310,7 +343,9 @@
     const game = room.game;
     const el = element('div', '', 'plate');
     const title = element('b', '');
-    title.append(avatar(room.seats[i]), nameOf(i) + (room.seats[i].voice ? ' 🎤' : ''));
+    el.dataset.peer = room.seats[i].peer;
+    const marks = room.seats[i].voice ? (room.seats[i].camera ? ' 🎤📷' : ' 🎤') : '';
+    title.append(face(i), element('span', nameOf(i), 'name'), marks);
     const place = game.safe.indexOf(i);
     const count = game.players[i].count;
     let info = `${count} card${count === 1 ? '' : 's'}`;
@@ -325,9 +360,11 @@
     const game = room.game;
     const seats = $('seats');
     seats.textContent = '';
+    const crowded = room.seats.length > 8;
+    $('game').classList.toggle('crowded', crowded);
     room.seats.forEach((_, i) => {
       if (isMe(i)) return;
-      const pos = spot(i, 40, 37);
+      const pos = crowded ? spot(i, 43, 42) : spot(i, 40, 37);
       const seat = element('div', '', 'seat' + (game.turn === i ? ' turn' : '') + (game.players[i].out ? ' safe' : ''));
       seat.style.left = pos.x + '%';
       seat.style.top = pos.y + '%';
@@ -342,6 +379,8 @@
     mine.className = (game.turn === room.you ? 'turn' : '') + (game.players[room.you].out ? ' safe' : '');
     mine.append(plate(room.you));
     $('waste').textContent = `Discarded: ${game.discarded}`;
+    markSpeaking();
+    resumeVideos();
   }
 
   function renderTrick() {
@@ -454,10 +493,6 @@
     renderTakeButton();
     banner(game.thulla ? 'THULLA!' : '');
 
-    const log = $('log');
-    log.textContent = '';
-    for (const e of game.events.slice().reverse()) log.append(element('li', describe(e)));
-
     // Show what just happened, followed by whose turn it is.
     const news = game.events.slice(-4).filter((e) => ['thulla', 'pickup', 'clean', 'safe', 'draw', 'take', 'ask', 'refuse'].includes(e.kind));
     const last = game.events[game.events.length - 1];
@@ -521,10 +556,11 @@
 
   /* ---------- buttons ---------- */
 
-  $('createBtn').addEventListener('click', () => act('create', { players: Number($('sizeInput').value), drawWhenEmpty: $('drawInput').checked }));
+  $('createBtn').addEventListener('click', () => act('create', { drawWhenEmpty: $('drawInput').checked }));
   $('deckInput').addEventListener('change', () => act('setDecks', { decks: Number($('deckInput').value) }));
   $('voiceBtn').addEventListener('click', () => (voice.active ? voice.leave() : voice.start()));
   $('micBtn').addEventListener('click', () => voice.toggleMute());
+  $('camBtn').addEventListener('click', () => voice.toggleCamera());
   $('joinForm').addEventListener('submit', (event) => {
     event.preventDefault();
     act('join', { code: $('codeInput').value });
@@ -566,7 +602,6 @@
     thullaSound();   // lets you hear what it sounds like
   });
   $('rulesBtn').addEventListener('click', () => $('rules').showModal());
-  $('historyBtn').addEventListener('click', () => $('history').showModal());
   $('over').addEventListener('cancel', (event) => { if (room && room.host) event.preventDefault(); });
   $('over').addEventListener('close', () => {
     if ($('over').returnValue === 'again') act('start');

@@ -7,10 +7,10 @@ const crypto = require('crypto');
 const T = require('./engine.js');
 const { googleVerifier, sessions } = require('./auth.js');
 
-const BOT_NAMES = ['Ali Bot', 'Sana Bot', 'Bilal Bot', 'Hira Bot', 'Usman Bot', 'Zara Bot', 'Omar Bot'];
+const BOT_NAMES = ['Ali Bot', 'Sana Bot', 'Bilal Bot', 'Hira Bot', 'Usman Bot', 'Zara Bot', 'Omar Bot',
+  'Ayesha Bot', 'Hamza Bot', 'Mina Bot', 'Danish Bot', 'Noor Bot', 'Faisal Bot', 'Iqra Bot', 'Saad Bot'];
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const MIN_PLAYERS = 3;
-const MAX_PLAYERS = 8;
+const { MIN_PLAYERS, MAX_PLAYERS } = T;
 const STATIC = {
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
@@ -98,7 +98,6 @@ function createApp(options) {
       host: room.host === userId,
       you: seat,
       drawWhenEmpty: room.drawWhenEmpty,
-      size: room.size,
       decks: room.decks,
       yourPeer: room.seats[seat].peer,
       seats: room.seats.map((s) => ({
@@ -109,6 +108,7 @@ function createApp(options) {
         away: !s.bot && s.away,
         peer: s.peer,
         voice: s.voice,
+        camera: s.camera,
       })),
       game: null,
     };
@@ -236,12 +236,12 @@ function createApp(options) {
   // "peer" names a seat for voice chat without exposing the account id.
   const humanSeat = (userId) => ({
     id: userId, name: accounts[userId].name, picture: accounts[userId].picture, bot: false, away: false,
-    peer: crypto.randomUUID(), voice: false,
+    peer: crypto.randomUUID(), voice: false, camera: false,
   });
 
   function botSeat(room, name) {
     const free = name || BOT_NAMES.find((n) => !room.seats.some((s) => s.name === n));
-    return { id: 'bot-' + crypto.randomUUID(), name: free, picture: '', bot: true, away: false, peer: crypto.randomUUID(), voice: false };
+    return { id: 'bot-' + crypto.randomUUID(), name: free, picture: '', bot: true, away: false, peer: crypto.randomUUID(), voice: false, camera: false };
   }
 
   function destroy(room) {
@@ -286,7 +286,7 @@ function createApp(options) {
   }
 
   function deal(room) {
-    if (room.seats.length < room.size) refuse(`Waiting for players: ${room.seats.length} of ${room.size} joined. Invite friends or add computer players.`);
+    if (room.seats.length < MIN_PLAYERS) refuse(`You need at least ${MIN_PLAYERS} players. Invite friends or add computer players.`);
     room.game = T.newGame(room.seats.map((s) => s.name), { drawWhenEmpty: room.drawWhenEmpty, decks: room.decks });
     room.phase = 'playing';
     room.round++;
@@ -298,11 +298,9 @@ function createApp(options) {
 
   const actions = {
     create(userId, body) {
-      const size = body.players === undefined ? 4 : body.players;
-      if (!Number.isInteger(size) || size < MIN_PLAYERS || size > MAX_PLAYERS) refuse(`Choose ${MIN_PLAYERS} to ${MAX_PLAYERS} players.`);
       leave(userId);
       const room = {
-        code: newCode(), size, decks: 1, host: userId, phase: 'lobby', seats: [humanSeat(userId)],
+        code: newCode(), decks: 1, host: userId, phase: 'lobby', seats: [humanSeat(userId)],
         drawWhenEmpty: body.drawWhenEmpty !== false, game: null, events: [], seq: 0, round: 0, timer: null,
       };
       rooms.set(room.code, room);
@@ -321,7 +319,7 @@ function createApp(options) {
       }
       if (roomOf.get(userId) === code) return broadcast(room);
       if (room.phase !== 'lobby') refuse('That game has already started.');
-      if (room.seats.length >= room.size) refuse('That lobby is full.');
+      if (room.seats.length >= MAX_PLAYERS) refuse('That lobby is full.');
       leave(userId);
       room.seats.push(humanSeat(userId));
       roomOf.set(userId, code);
@@ -337,7 +335,7 @@ function createApp(options) {
     addBot(userId) {
       const room = hostRoom(userId);
       if (room.phase !== 'lobby') refuse('The game has already started.');
-      if (room.seats.length >= room.size) refuse('The lobby is full.');
+      if (room.seats.length >= MAX_PLAYERS) refuse('The lobby is full.');
       room.seats.push(botSeat(room));
       broadcast(room);
     },
@@ -358,7 +356,7 @@ function createApp(options) {
     setDecks(userId, body) {
       const room = hostRoom(userId);
       if (room.phase !== 'lobby') refuse('The game has already started.');
-      if (room.seats.length < room.size) refuse('Choose the decks once everyone has joined.');
+      if (room.seats.length < MIN_PLAYERS) refuse(`Choose the decks once at least ${MIN_PLAYERS} players have joined.`);
       if (!Number.isInteger(body.decks) || body.decks < 1 || body.decks > T.MAX_DECKS) refuse(`Choose 1 to ${T.MAX_DECKS} decks.`);
       room.decks = body.decks;
       broadcast(room);
@@ -368,6 +366,7 @@ function createApp(options) {
       const room = myRoom(userId);
       const seat = room.seats.find((s) => s.id === userId);
       seat.voice = body.on === true;
+      seat.camera = seat.voice && body.camera === true;
       broadcast(room);
     },
 
@@ -471,6 +470,7 @@ function createApp(options) {
       const mySeat = talking && talking.seats.find((s) => s.id === userId);
       if (mySeat && mySeat.voice) {
         mySeat.voice = false;
+        mySeat.camera = false;
         broadcast(talking);
       }
       // Give them time to come back (refresh, weak signal) before a bot plays for them.

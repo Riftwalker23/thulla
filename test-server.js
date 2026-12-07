@@ -107,23 +107,28 @@ async function checkGame() {
   assert.deepStrictEqual(host.state.iceServers, []);
   const friend = await player('Friend');
   const third = await player('Third');
-  assert.match((await host.act('create', { players: 12 })).error, /3 to 8/);
-  await host.act('create', { players: 4 });
+  await host.act('create');
   await until(() => host.state.room);
   const { code } = host.state.room;
   assert.match(code, /^[A-Z2-9]{5}$/);
 
   assert.match((await friend.act('join', { code: 'ZZZZZ0' })).error, /No lobby/);
   await friend.act('join', { code: code.toLowerCase() });
-  assert.match((await host.act('start')).error, /2 of 4/);
-  assert.match((await host.act('setDecks', { decks: 2 })).error, /everyone has joined/);
+  assert.match((await host.act('start')).error, /at least 3/);
+  assert.match((await host.act('setDecks', { decks: 2 })).error, /at least 3/);
   await third.act('join', { code });
   assert.match((await friend.act('start')).error, /Only the host/);
   await host.act('addBot');
   await until(() => friend.state.room && friend.state.room.seats.length === 4);
+  // No size is chosen up front: seats keep opening until the table limit.
+  for (let seats = 4; seats < 16; seats++) assert.ok((await host.act('addBot')).ok);
+  await until(() => host.state.room.seats.length === 16);
+  assert.strictEqual(new Set(host.state.room.seats.map((s) => s.name)).size, 16);
   assert.match((await host.act('addBot')).error, /full/);
   const late = await player('Late');
   assert.match((await late.act('join', { code })).error, /full/);
+  for (let seat = 15; seat >= 4; seat--) await host.act('removeSeat', { seat });
+  await until(() => friend.state.room.seats.length === 4);
   assert.match((await friend.act('setDecks', { decks: 2 })).error, /Only the host/);
   assert.match((await host.act('setDecks', { decks: 9 })).error, /1 to 4/);
   await host.act('setDecks', { decks: 2 });
@@ -141,6 +146,15 @@ async function checkGame() {
   assert.match((await late.act('signal', { to: peerOf(host), data: {} })).error, /not in a lobby/);
   late.close();
   assert.ok(!JSON.stringify(friend.state.room).includes('idHost'), 'account ids stay private');
+
+  // Camera is shown to the others, and only while in the call.
+  const hostSeat = () => friend.state.room.seats[0];
+  await host.act('voice', { on: true, camera: true });
+  await until(() => hostSeat().camera);
+  await host.act('voice', { on: false, camera: true });
+  await until(() => !hostSeat().voice);
+  assert.strictEqual(hostSeat().camera, false);
+  await host.act('voice', { on: true });
 
   const people = [host, friend, third];
   let leaks = 0;

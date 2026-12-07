@@ -7,6 +7,8 @@
   const RANK_LABEL = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
   const ACE_OF_SPADES = 'S14';
   const MAX_DECKS = 4;
+  const MIN_PLAYERS = 3;
+  const MAX_PLAYERS = 16;   // one deck still deals everyone at least 3 cards
   const TAKE_LIMIT = 3;   // you may only take a hand of this many cards or fewer
   const isAceOfSpades = (card) => card.suit === 'S' && card.rank === 14;
 
@@ -38,7 +40,7 @@
   function newGame(names, options = {}) {
     const rng = options.rng || Math.random;
     const n = names.length;
-    if (n < 3 || n > 8) throw new Error('Thulla needs 3 to 8 players');
+    if (n < MIN_PLAYERS || n > MAX_PLAYERS) throw new Error(`Thulla needs ${MIN_PLAYERS} to ${MAX_PLAYERS} players`);
     const decks = options.decks || 1;
     if (!Number.isInteger(decks) || decks < 1 || decks > MAX_DECKS) throw new Error('Use 1 to ' + MAX_DECKS + ' decks');
 
@@ -317,7 +319,7 @@
   }
 
   const api = {
-    SUITS, SYMBOL, RANK_LABEL, MAX_DECKS, TAKE_LIMIT, label, makeDeck, newGame, legalMoves,
+    SUITS, SYMBOL, RANK_LABEL, MAX_DECKS, MIN_PLAYERS, MAX_PLAYERS, TAKE_LIMIT, label, makeDeck, newGame, legalMoves,
     play, resolve, takeTarget, takeCards, highestPlay, leadSuit, chooseCard,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

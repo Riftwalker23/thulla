@@ -133,7 +133,7 @@ let botLosses = 0;
 let randomGames = 0;
 for (let g = 0; g < games; g++) {
   const rng = seeded(g + 100);
-  const n = 3 + (g % 6);
+  const n = T.MIN_PLAYERS + (g % (T.MAX_PLAYERS - T.MIN_PLAYERS + 1));
   const mixed = Math.floor(g / 6) % 2 === 0; // seat 0 plays random legal cards to compare against the bot
   const decks = g < 2000 ? 1 : 2 + (g % 3); // the last third uses 2 to 4 decks
   const s = T.newGame(Array.from({ length: n }, (_, i) => 'P' + i), { rng, decks, drawWhenEmpty: g % 4 < 2 });

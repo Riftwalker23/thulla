@@ -1,6 +1,6 @@
 # Thulla online
 
-Sign in with Google, create a lobby for 3 to 8 players, share the 5-letter code, choose 1 to 4 decks once everyone has joined, and play Thulla with live voice chat. Computer players can fill empty seats.
+Sign in with Google, create a lobby, share the 5-letter code, let 3 to 16 players join, choose 1 to 4 decks, and play Thulla with live voice and video chat. Computer players can fill empty seats.
 
 ## 1. Get a Google Client ID (once, free)
 
@@ -33,9 +33,9 @@ Open http://localhost:3000. Opening `index.html` by double-click no longer works
 - Environment variables: `GOOGLE_CLIENT_ID`, and `SESSION_SECRET` (any long random text)
 - Run a single instance: lobbies are kept in memory.
 
-## Voice chat
+## Voice and video chat
 
-Press **Join voice** in a lobby or game and allow the microphone. Audio goes directly between players (WebRTC), so it needs `https` (or `localhost`).
+Press **Join call** in a lobby or game and allow the microphone; **Camera on** adds video. Whoever is speaking gets a green ring. Sound and video go directly between players (WebRTC), so it needs `https` (or `localhost`). Each player sends video to every other player, so with many cameras on, slower phones and connections will struggle, and a relay's data allowance is used up much faster.
 Some mobile and office networks block direct connections ("Voice could not connect to one player"). For those you need a TURN relay from a provider. Set these three environment variables on your host (never commit them):
 
 - `TURN_URLS`: the `turn:` / `turns:` addresses, separated by commas
