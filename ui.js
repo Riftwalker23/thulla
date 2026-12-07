@@ -386,6 +386,23 @@
     }
   }
 
+  function renderTakeButton() {
+    const { request } = room.game;
+    const asked = Boolean(request) && isMe(request.to);
+    $('askBox').hidden = !asked;
+    if (asked) $('askText').textContent = `${nameOf(request.from)} wants your cards. You would be safe.`;
+    $('acceptBtn').disabled = false;
+    $('declineBtn').disabled = false;
+
+    const target = room.game.canTake;
+    const button = $('takeBtn');
+    button.hidden = target === null;
+    button.disabled = false;
+    if (target === null) return;
+    const count = room.game.players[target].count;
+    button.textContent = `✋ Ask for ${nameOf(target)}'s ${count} card${count === 1 ? '' : 's'}`;
+  }
+
   function describe(e) {
     switch (e.kind) {
       case 'deal': return `Cards dealt. ${who(e.p)} ${verb(e.p, 'have', 'has')} the Ace of Spades.`;
@@ -393,6 +410,9 @@
       case 'thulla': return `${who(e.p)} ${verb(e.p, 'give', 'gives')} ${isMe(e.victim) ? 'you' : nameOf(e.victim)} a thulla!`;
       case 'pickup': return `${who(e.p)} ${verb(e.p, 'pick', 'picks')} up ${e.count} cards.`;
       case 'clean': return `${who(e.p)} ${verb(e.p, 'win', 'wins')} the trick. Cards discarded.`;
+      case 'take': return `${who(e.p)} ${verb(e.p, 'take', 'takes')} ${isMe(e.target) ? 'your' : nameOf(e.target) + "'s"} ${e.count} card${e.count === 1 ? '' : 's'}. ${who(e.target)} ${verb(e.target, 'are', 'is')} safe!`;
+      case 'ask': return `${who(e.p)} ${verb(e.p, 'ask', 'asks')} for ${isMe(e.target) ? 'your' : nameOf(e.target) + "'s"} cards.`;
+      case 'refuse': return `${who(e.p)} ${verb(e.p, 'decline', 'declines')} to give ${verb(e.p, 'your', 'their')} cards.`;
       case 'safe': return `${who(e.p)} ${verb(e.p, 'are', 'is')} safe!`;
       case 'draw': return `${who(e.p)} ${verb(e.p, 'draw', 'draws')} a card from the discard pile${e.card ? ' (' + T.label(e.card) + ')' : ''}.`;
       default: return '';
@@ -409,6 +429,7 @@
     const game = room.game;
     if (game.loser !== null) return `${who(game.loser)} ${verb(game.loser, 'are', 'is')} the Bhabhi!`;
     if (game.turn === null) return '';
+    if (game.request) return isMe(game.request.to) ? 'Answer the request below.' : `Waiting for ${nameOf(game.request.to)} to answer…`;
     if (!isMe(game.turn)) return `${nameOf(game.turn)}'s turn…`;
     const suit = game.trick.length ? game.trick[0].card.suit : null;
     if (!suit) return game.firstTrick ? 'You have the Ace of Spades. Play it to start.' : 'Your lead. Play any card.';
@@ -430,6 +451,7 @@
     renderSeats();
     renderTrick();
     renderHand();
+    renderTakeButton();
     banner(game.thulla ? 'THULLA!' : '');
 
     const log = $('log');
@@ -437,8 +459,9 @@
     for (const e of game.events.slice().reverse()) log.append(element('li', describe(e)));
 
     // Show what just happened, followed by whose turn it is.
-    const news = game.events.slice(-4).filter((e) => ['thulla', 'pickup', 'clean', 'safe', 'draw'].includes(e.kind));
-    const recent = game.trick.length ? (game.thulla ? news.slice(-1) : []) : news.slice(-2);
+    const news = game.events.slice(-4).filter((e) => ['thulla', 'pickup', 'clean', 'safe', 'draw', 'take', 'ask', 'refuse'].includes(e.kind));
+    const last = game.events[game.events.length - 1];
+    const recent = game.trick.length ? (game.thulla || (last && ['take', 'ask', 'refuse'].includes(last.kind)) ? news.slice(-1) : []) : news.slice(-2);
     $('status').textContent = [...recent.map(describe), turnText()].filter(Boolean).join(' ');
 
     const key = room.code + ':' + game.round;
@@ -522,6 +545,19 @@
     $('codeInput').value = '';
     act('leave');
   });
+  $('takeBtn').addEventListener('click', () => {
+    const from = room && room.game ? room.game.canTake : null;
+    if (from === null) return;
+    $('takeBtn').disabled = true;
+    act('askCards', { from }).then(() => { $('takeBtn').disabled = false; });
+  });
+  for (const [id, accept] of [['acceptBtn', true], ['declineBtn', false]]) {
+    $(id).addEventListener('click', () => {
+      $('acceptBtn').disabled = true;
+      $('declineBtn').disabled = true;
+      act('answerCards', { accept });
+    });
+  }
   $('logoutBtn').addEventListener('click', signOut);
   $('soundBtn').addEventListener('click', () => {
     muted = !muted;

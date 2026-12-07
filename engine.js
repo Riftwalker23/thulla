@@ -7,6 +7,7 @@
   const RANK_LABEL = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
   const ACE_OF_SPADES = 'S14';
   const MAX_DECKS = 4;
+  const TAKE_LIMIT = 3;   // you may only take a hand of this many cards or fewer
   const isAceOfSpades = (card) => card.suit === 'S' && card.rank === 14;
 
   const label = (card) => (RANK_LABEL[card.rank] || String(card.rank)) + SYMBOL[card.suit];
@@ -133,6 +134,43 @@
       state.turn = state.order[state.trick.length];
     }
     return { card, thulla: offSuit && !state.firstTrick };
+  }
+
+  /* House rule: on your turn, if the player after you holds TAKE_LIMIT cards or fewer,
+     you may take them all and that player is safe. Returns their index, or null. */
+  function takeTarget(state, p) {
+    if (state.loser !== null || state.pending || state.turn !== p || state.firstTrick) return null;
+    // With only two players left, taking the other hand would just lose you the game.
+    if (state.players.filter((pl) => !pl.out).length < 3) return null;
+    const n = state.players.length;
+    for (let i = 1; i < n; i++) {
+      const target = (p + i) % n;
+      const player = state.players[target];
+      const played = state.trick.some((t) => t.p === target);
+      if (player.out || (!player.hand.length && !played)) continue;
+      // Not once their card is already on the table, or while they hold too many.
+      return played || player.hand.length > TAKE_LIMIT ? null : target;
+    }
+    return null;
+  }
+
+  function takeCards(state, p) {
+    const target = takeTarget(state, p);
+    if (target === null) throw new Error('You cannot take cards now');
+    const me = state.players[p];
+    const other = state.players[target];
+    const count = other.hand.length;
+    me.hand.push(...other.hand);
+    sortHand(me.hand);
+    for (const id of other.known) me.known.add(id);
+    // Others can't see what moved, so a void stays certain only if both lacked the suit.
+    for (const suit of SUITS) if (!other.voids[suit]) delete me.voids[suit];
+    other.hand = [];
+    other.known.clear();
+    other.out = true;
+    state.safe.push(target);
+    state.order = state.order.filter((i) => i !== target);
+    return { target, count };
   }
 
   /* Hand out or discard the finished trick, then set up the next one. */
@@ -279,8 +317,8 @@
   }
 
   const api = {
-    SUITS, SYMBOL, RANK_LABEL, MAX_DECKS, label, makeDeck, newGame, legalMoves,
-    play, resolve, highestPlay, leadSuit, chooseCard,
+    SUITS, SYMBOL, RANK_LABEL, MAX_DECKS, TAKE_LIMIT, label, makeDeck, newGame, legalMoves,
+    play, resolve, takeTarget, takeCards, highestPlay, leadSuit, chooseCard,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Thulla = api;

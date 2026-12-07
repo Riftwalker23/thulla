@@ -95,6 +95,37 @@ function position(hands, options = {}) {
   assert.strictEqual(s.loser, 2);
 }
 
+// Taking the next player's hand: they are safe and the turn order skips them.
+{
+  const s = position([['H5', 'C2'], ['H9', 'C3'], ['H2', 'C4'], ['H3']]);
+  assert.strictEqual(T.takeTarget(s, 0), 1);
+  assert.strictEqual(T.takeTarget(s, 1), null, 'only on your turn');
+  assert.deepStrictEqual(T.takeCards(s, 0), { target: 1, count: 2 });
+  assert.strictEqual(s.players[0].hand.length, 4);
+  assert.deepStrictEqual(s.safe, [1]);
+  T.play(s, 0, 'H5');
+  assert.strictEqual(s.turn, 2);
+  T.play(s, 2, 'H2');
+  assert.strictEqual(T.takeTarget(s, 3), null, 'next player already played');
+}
+
+// Only a hand of 3 cards or fewer can be taken.
+{
+  const s = position([['H5'], ['H9', 'C3', 'C5'], ['H2']]);
+  assert.strictEqual(T.takeTarget(s, 0), 1);
+  s.players[1].hand.push(card('C6'));
+  assert.strictEqual(T.takeTarget(s, 0), null);
+}
+
+// Not in the first trick, and not with two players left.
+{
+  const s = T.newGame(['a', 'b', 'c'], { rng: seeded(3) });
+  assert.strictEqual(T.takeTarget(s, s.turn), null);
+  const two = position([['H5'], ['H9'], ['H2']]);
+  two.players[2].out = true;
+  assert.strictEqual(T.takeTarget(two, 0), null);
+}
+
 // Full bot games: every game ends and the 52 cards are never lost or duplicated.
 const games = 3000;
 let longest = 0;
@@ -110,6 +141,7 @@ for (let g = 0; g < games; g++) {
   while (s.loser === null) {
     if (s.pending) T.resolve(s);
     else {
+      if (g % 5 === 0 && T.takeTarget(s, s.turn) !== null && rng() < 0.05) T.takeCards(s, s.turn);
       const legal = T.legalMoves(s, s.turn);
       assert.ok(legal.length, `no legal move in game ${g}`);
       const id = mixed && s.turn === 0 ? legal[Math.floor(rng() * legal.length)].id : T.chooseCard(s, s.turn);

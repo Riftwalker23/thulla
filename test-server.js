@@ -153,6 +153,22 @@ async function checkGame() {
       if (game.players.some((q) => 'hand' in q)) leaks++;
       if (game.events.some((e) => e.kind === 'draw' && e.card && e.p !== room.you)) leaks++;
       for (const e of game.events) if (e.kind === 'thulla') p.thullas.add(e.seq);
+      if (game.request && game.request.to === room.you && p.answered !== game.events.at(-1).seq) {
+        p.answered = game.events.at(-1).seq;
+        // Say no the first time, yes after that.
+        p.act('answerCards', { accept: Boolean(p.declined) });
+        p.declined = true;
+        return;
+      }
+      if (game.canTake !== null) {
+        assert.ok(game.players[game.canTake].count <= 3, 'only small hands can be asked for');
+        const key = JSON.stringify([game.round, game.events.at(-1).seq]);
+        if (p.askedAt !== key) {
+          p.askedAt = key;
+          p.act('askCards', { from: game.canTake }).then((r) => { if (r.ok) p.asks = (p.asks || 0) + 1; });
+          return;
+        }
+      }
       if (game.legal.length && p.last !== JSON.stringify([game.round, game.events.at(-1).seq])) {
         p.last = JSON.stringify([game.round, game.events.at(-1).seq]);
         p.act('play', { card: game.legal[0] });
@@ -166,6 +182,9 @@ async function checkGame() {
   assert.ok(dealt > 52, 'two decks are in play');
   await until(() => people.every((p) => p.state.room.phase === 'over'), 90000);
   assert.strictEqual(leaks, 0);
+  assert.match((await host.act('askCards', { from: 1 })).error, /cannot take/);
+  assert.match((await host.act('answerCards', { accept: true })).error, /no request/);
+  console.log('Card requests sent:', people.reduce((sum, p) => sum + (p.asks || 0), 0));
   assert.deepStrictEqual([...host.thullas], [...friend.thullas], 'everyone hears the same thullas');
   assert.match((await friend.act('join', { code: 'NOPE1' })).error, /No lobby/);
   assert.strictEqual(host.state.me.played, 1);

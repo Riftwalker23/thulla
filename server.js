@@ -69,7 +69,7 @@ function createApp(options) {
   const clientId = options.clientId || '';
   const verify = options.verify || googleVerifier(clientId);
   const session = sessions(options.secret || crypto.randomBytes(32).toString('hex'));
-  const delay = { bot: 800, clean: 1500, thulla: 2600, away: 30000, abandoned: 30 * 60 * 1000, ...options.delays };
+  const delay = { bot: 800, clean: 1500, thulla: 2600, answer: 20000, away: 30000, abandoned: 30 * 60 * 1000, ...options.delays };
   const accountsFile = options.accountsFile || null;
   const iceServers = options.iceServers || [STUN];
 
@@ -126,7 +126,10 @@ function createApp(options) {
         loser: game.loser,
         discarded: game.waste.length,
         hand: game.players[seat].hand,
-        legal: T.legalMoves(game, seat).map((c) => c.id),
+        // While your request is unanswered you wait before playing.
+        legal: room.request && room.request.from === seat ? [] : T.legalMoves(game, seat).map((c) => c.id),
+        canTake: room.request || room.asked === askKey(room, seat) ? null : T.takeTarget(game, seat),
+        request: room.request,
         // Only the person who drew a card gets to know which one.
         events: room.events.map((e) => (e.card && e.private && e.p !== seat ? { ...e, card: null } : e)),
       };
@@ -157,13 +160,34 @@ function createApp(options) {
 
   const isAutomatic = (seat) => seat.bot || seat.away;
 
+  // Identifies one turn, so a refused player cannot keep asking during it.
+  const askKey = (room, seat) => `${room.round}:${room.game.tricksPlayed}:${room.game.trick.length}:${seat}`;
+
+  /* The next player's answer to "may I take your cards?". */
+  function answer(room, accept) {
+    const { from, to } = room.request;
+    room.request = null;
+    if (accept && T.takeTarget(room.game, from) === to) {
+      const { count } = T.takeCards(room.game, from);
+      log(room, { kind: 'take', p: from, target: to, count });
+    } else {
+      log(room, { kind: 'refuse', p: to, target: from });
+    }
+    broadcast(room);
+    schedule(room);
+  }
+
   /* Schedules the next thing the server has to do by itself. */
   function schedule(room) {
     clearTimeout(room.timer);
     room.timer = null;
     const game = room.game;
     if (!game || game.loser !== null) return;
-    if (game.pending) {
+    if (room.request) {
+      // Computer players hand their cards over; a person who stays silent means no.
+      const automatic = isAutomatic(room.seats[room.request.to]);
+      room.timer = setTimeout(() => answer(room, automatic), automatic ? delay.bot : delay.answer);
+    } else if (game.pending) {
       room.timer = setTimeout(() => finishTrick(room), delay[game.pending.type === 'thulla' ? 'thulla' : 'clean']);
     } else if (isAutomatic(room.seats[game.turn])) {
       room.timer = setTimeout(() => {
@@ -267,6 +291,8 @@ function createApp(options) {
     room.phase = 'playing';
     room.round++;
     room.events = [];
+    room.request = null;
+    room.asked = '';
     log(room, { kind: 'deal', p: room.game.leader });
   }
 
@@ -374,11 +400,35 @@ function createApp(options) {
       broadcast(room);
     },
 
+    askCards(userId, body) {
+      const room = myRoom(userId);
+      const game = room.game;
+      const seat = room.seats.findIndex((s) => s.id === userId);
+      const target = game ? T.takeTarget(game, seat) : null;
+      // "from" guards against the table having changed since the button was pressed.
+      if (target === null || body.from !== target || room.request || room.asked === askKey(room, seat)) {
+        refuse('You cannot take those cards now.');
+      }
+      room.asked = askKey(room, seat);
+      room.request = { from: seat, to: target };
+      log(room, { kind: 'ask', p: seat, target });
+      broadcast(room);
+      schedule(room);
+    },
+
+    answerCards(userId, body) {
+      const room = myRoom(userId);
+      const seat = room.seats.findIndex((s) => s.id === userId);
+      if (!room.request || room.request.to !== seat) refuse('There is no request for you.');
+      answer(room, body.accept === true);
+    },
+
     play(userId, body) {
       const room = myRoom(userId);
       const game = room.game;
       const seat = room.seats.findIndex((s) => s.id === userId);
       if (!game || !T.legalMoves(game, seat).some((c) => c.id === body.card)) refuse('You cannot play that card now.');
+      if (room.request) refuse('Wait for an answer to your card request.');
       move(room, seat, body.card);
     },
   };

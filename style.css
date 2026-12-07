@@ -338,3 +338,6 @@ header .actions { flex-wrap: wrap; justify-content: flex-end; }
 
 /* Big hands (several decks) scroll instead of pushing the table off screen. */
 #hand { max-height: 36vh; overflow-y: auto; }
+
+#takeBtn { display: block; margin: 0 auto 6px; }
+#askBox { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 0 8px 6px; font-weight: 600; }

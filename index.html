@@ -90,6 +90,12 @@
     <div id="status" aria-live="polite"></div>
     <div id="handArea">
       <div id="me"></div>
+      <button id="takeBtn" type="button" hidden></button>
+      <div id="askBox" hidden>
+        <span id="askText"></span>
+        <button id="acceptBtn" class="primary" type="button">Give cards</button>
+        <button id="declineBtn" type="button">Decline</button>
+      </div>
       <div id="hand"></div>
     </div>
   </main>
@@ -104,6 +110,7 @@
         <li>After that, the leader plays any card. Everyone else, going clockwise, <b>must follow the same suit</b> if they can.</li>
         <li>If everyone follows suit, the cards go to the discard pile. The highest card wins and that player leads next.</li>
         <li><b>Thulla:</b> if you have no card of that suit, play any card. The trick stops at once, and whoever played the highest card of the led suit picks up all the cards in it, then leads.</li>
+        <li><b>Taking cards:</b> on your turn (not in the first trick), if the player after you, on your left, has <b>3 cards or fewer</b>, you may ask for them. If they accept, you take them all, they are safe and you play on. You can ask once per turn; no answer in 20 seconds means no. Not allowed if their card is already on the table, or if only two players are left.</li>
         <li>Get rid of all your cards and you are safe. The <b>last player holding cards loses</b> and is the Bhabhi.</li>
         <li>If you win a clean trick with your very last card, you draw a random card from the discard pile and lead it (the host can turn this off when creating the lobby).</li>
         <li>If someone loses connection, a computer plays their cards until they return.</li>
