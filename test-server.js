@@ -57,7 +57,7 @@ async function checkGame() {
     const { token } = await post('/api/login', { credential: name });
     const abort = new AbortController();
     const res = await fetch(base + '/api/events', { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal });
-    const p = { name, token, state: null, thullas: new Set(), onState: null, close: () => abort.abort() };
+    const p = { name, token, signals: [], state: null, thullas: new Set(), onState: null, close: () => abort.abort() };
     p.act = (type, extra) => post('/api/action', { type, ...extra }, token);
     (async () => {
       let buffer = '';
@@ -68,6 +68,7 @@ async function checkGame() {
           buffer = lines.pop();
           for (const line of lines) {
             const message = JSON.parse(line);
+            if (message.type === 'signal') p.signals.push({ from: message.from, data: message.data });
             if (message.type !== 'state') continue;
             p.state = message;
             if (p.onState) p.onState(message);
@@ -100,18 +101,40 @@ async function checkGame() {
   const host = await player('Host');
   const friend = await player('Friend');
   const third = await player('Third');
-  await host.act('create');
+  assert.match((await host.act('create', { players: 12 })).error, /3 to 8/);
+  await host.act('create', { players: 4 });
   await until(() => host.state.room);
   const { code } = host.state.room;
   assert.match(code, /^[A-Z2-9]{5}$/);
 
   assert.match((await friend.act('join', { code: 'ZZZZZ0' })).error, /No lobby/);
   await friend.act('join', { code: code.toLowerCase() });
-  assert.match((await host.act('start')).error, /at least 3/);
+  assert.match((await host.act('start')).error, /2 of 4/);
+  assert.match((await host.act('setDecks', { decks: 2 })).error, /everyone has joined/);
   await third.act('join', { code });
   assert.match((await friend.act('start')).error, /Only the host/);
   await host.act('addBot');
   await until(() => friend.state.room && friend.state.room.seats.length === 4);
+  assert.match((await host.act('addBot')).error, /full/);
+  const late = await player('Late');
+  assert.match((await late.act('join', { code })).error, /full/);
+  assert.match((await friend.act('setDecks', { decks: 2 })).error, /Only the host/);
+  assert.match((await host.act('setDecks', { decks: 9 })).error, /1 to 4/);
+  await host.act('setDecks', { decks: 2 });
+  await until(() => friend.state.room.decks === 2);
+
+  // Voice: details travel only between two lobby members who both joined voice.
+  const peerOf = (p) => p.state.room.yourPeer;
+  await friend.act('signal', { to: peerOf(host), data: { n: 0 } });
+  await host.act('voice', { on: true });
+  await friend.act('voice', { on: true });
+  await friend.act('signal', { to: peerOf(host), data: { n: 1 } });
+  await until(() => host.signals.length);
+  assert.deepStrictEqual(host.signals, [{ from: peerOf(friend), data: { n: 1 } }]);
+  assert.strictEqual(third.signals.length, 0);
+  assert.match((await late.act('signal', { to: peerOf(host), data: {} })).error, /not in a lobby/);
+  late.close();
+  assert.ok(!JSON.stringify(friend.state.room).includes('idHost'), 'account ids stay private');
 
   const people = [host, friend, third];
   let leaks = 0;
@@ -132,7 +155,10 @@ async function checkGame() {
   }
 
   await host.act('start');
-  await until(() => people.every((p) => p.state.room.phase === 'over'));
+  await until(() => host.state.room.game);
+  const dealt = host.state.room.game.players.reduce((sum, q) => sum + q.count, 0);
+  assert.ok(dealt > 52, 'two decks are in play');
+  await until(() => people.every((p) => p.state.room.phase === 'over'), 90000);
   assert.strictEqual(leaks, 0);
   assert.deepStrictEqual([...host.thullas], [...friend.thullas], 'everyone hears the same thullas');
   assert.match((await friend.act('join', { code: 'NOPE1' })).error, /No lobby/);
@@ -141,8 +167,9 @@ async function checkGame() {
   // A disconnected player is covered by a computer so the game still finishes.
   third.onState = null;
   third.close();
+  await until(() => host.state.room.seats.every((s) => s.name !== 'Third' || !s.voice));
   await host.act('start');
-  await until(() => host.state.room.phase === 'over' && host.state.room.game.round === 2);
+  await until(() => host.state.room.phase === 'over' && host.state.room.game.round === 2, 90000);
 
   // Leaving mid-lobby hands the host role on.
   await host.act('backToLobby');

@@ -29,6 +29,17 @@ function position(hands, options = {}) {
   assert.ok(s.players.every((p) => p.hand.length === 13));
 }
 
+// With two decks, equal top cards: the one played first keeps the trick.
+{
+  const s = position([['H14', 'C2'], ['H14', 'C3'], ['S4', 'C4']]);
+  s.players[1].hand = [{ id: 'H14.1', suit: 'H', rank: 14 }, card('C3')];
+  T.play(s, 0, 'H14');
+  T.play(s, 1, 'H14.1');
+  T.play(s, 2, 'S4');
+  assert.strictEqual(s.pending.winner, 0);
+  assert.strictEqual(T.makeDeck(3).length, 156);
+}
+
 // Must follow suit.
 {
   const s = position([['H5', 'C2'], ['H9', 'C3'], ['H2']]);
@@ -93,7 +104,8 @@ for (let g = 0; g < games; g++) {
   const rng = seeded(g + 100);
   const n = 3 + (g % 6);
   const mixed = Math.floor(g / 6) % 2 === 0; // seat 0 plays random legal cards to compare against the bot
-  const s = T.newGame(Array.from({ length: n }, (_, i) => 'P' + i), { rng, drawWhenEmpty: g % 4 < 2 });
+  const decks = g < 2000 ? 1 : 2 + (g % 3); // the last third uses 2 to 4 decks
+  const s = T.newGame(Array.from({ length: n }, (_, i) => 'P' + i), { rng, decks, drawWhenEmpty: g % 4 < 2 });
   let moves = 0;
   while (s.loser === null) {
     if (s.pending) T.resolve(s);
@@ -104,13 +116,13 @@ for (let g = 0; g < games; g++) {
       T.play(s, s.turn, id);
     }
     const all = [...s.waste, ...s.trick.map((t) => t.card), ...s.players.flatMap((p) => p.hand)];
-    assert.strictEqual(all.length, 52, `card count in game ${g}`);
-    assert.strictEqual(new Set(all.map((c) => c.id)).size, 52, `duplicate card in game ${g}`);
-    assert.ok(++moves < 20000, `game ${g} never ended`);
+    assert.strictEqual(all.length, 52 * decks, `card count in game ${g}`);
+    assert.strictEqual(new Set(all.map((c) => c.id)).size, 52 * decks, `duplicate card in game ${g}`);
+    assert.ok(++moves < 40000, `game ${g} never ended`);
   }
   assert.strictEqual(s.safe.length, n - 1);
   longest = Math.max(longest, s.tricksPlayed);
-  if (mixed && n === 4) {
+  if (mixed && n === 4 && decks === 1) {
     randomGames++;
     if (s.loser === 0) botLosses++;
   }

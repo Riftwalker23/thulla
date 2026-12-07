@@ -6,15 +6,20 @@
   const SYMBOL = { S: '♠', H: '♥', C: '♣', D: '♦' };
   const RANK_LABEL = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
   const ACE_OF_SPADES = 'S14';
+  const MAX_DECKS = 4;
+  const isAceOfSpades = (card) => card.suit === 'S' && card.rank === 14;
 
   const label = (card) => (RANK_LABEL[card.rank] || String(card.rank)) + SYMBOL[card.suit];
 
-  function makeDeck() {
-    const deck = [];
-    for (const suit of SUITS) {
-      for (let rank = 2; rank <= 14; rank++) deck.push({ id: suit + rank, suit, rank });
+  /* Extra decks get a ".1", ".2" ... suffix so every card keeps a unique id. */
+  function makeDeck(decks = 1) {
+    const cards = [];
+    for (let d = 0; d < decks; d++) {
+      for (const suit of SUITS) {
+        for (let rank = 2; rank <= 14; rank++) cards.push({ id: suit + rank + (d ? '.' + d : ''), suit, rank });
+      }
     }
-    return deck;
+    return cards;
   }
 
   function shuffle(list, rng) {
@@ -33,6 +38,8 @@
     const rng = options.rng || Math.random;
     const n = names.length;
     if (n < 3 || n > 8) throw new Error('Thulla needs 3 to 8 players');
+    const decks = options.decks || 1;
+    if (!Number.isInteger(decks) || decks < 1 || decks > MAX_DECKS) throw new Error('Use 1 to ' + MAX_DECKS + ' decks');
 
     const players = names.map((name) => ({
       name,
@@ -44,13 +51,14 @@
 
     // Random first seat so the extra cards don't always go to the same people.
     const start = Math.floor(rng() * n);
-    shuffle(makeDeck(), rng).forEach((card, i) => players[(start + i) % n].hand.push(card));
+    shuffle(makeDeck(decks), rng).forEach((card, i) => players[(start + i) % n].hand.push(card));
     players.forEach((p) => sortHand(p.hand));
 
     const leader = players.findIndex((p) => p.hand.some((c) => c.id === ACE_OF_SPADES));
     const state = {
       players,
       rng,
+      decks,
       drawWhenEmpty: options.drawWhenEmpty !== false,
       waste: [],
       trick: [],
@@ -94,7 +102,7 @@
   function legalMoves(state, p) {
     if (state.loser !== null || state.pending || state.turn !== p) return [];
     const hand = state.players[p].hand;
-    if (state.firstTrick && !state.trick.length) return hand.filter((c) => c.id === ACE_OF_SPADES);
+    if (state.firstTrick && !state.trick.length) return hand.filter(isAceOfSpades);
     const suit = leadSuit(state);
     if (!suit) return hand.slice();
     const following = hand.filter((c) => c.suit === suit);
@@ -197,7 +205,7 @@
     const gone = state.waste.filter((c) => c.suit === suit).length;
     const mine = state.players[me].hand.filter((c) => c.suit === suit).length;
     const onTable = state.trick.filter((t) => t.card.suit === suit).length;
-    return 13 - gone - mine - onTable;
+    return 13 * state.decks - gone - mine - onTable;
   }
 
   /* Rough chance that at least one of `others` cannot follow `suit`. */
@@ -271,7 +279,7 @@
   }
 
   const api = {
-    SUITS, SYMBOL, RANK_LABEL, label, makeDeck, newGame, legalMoves,
+    SUITS, SYMBOL, RANK_LABEL, MAX_DECKS, label, makeDeck, newGame, legalMoves,
     play, resolve, highestPlay, leadSuit, chooseCard,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

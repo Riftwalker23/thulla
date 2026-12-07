@@ -21,6 +21,22 @@
   let shownOver = '';
   let invite = (new URLSearchParams(location.search).get('code') || '').toUpperCase().slice(0, 5);
 
+  let iceServers = [];
+
+  const voice = window.createVoice({
+    send: (type, extra) => act(type, extra),
+    notify: (text) => notify(text),
+    iceServers: () => iceServers,
+    onChange: () => renderVoiceButtons(),
+  });
+
+  function renderVoiceButtons() {
+    $('voiceBtn').hidden = !room;
+    $('voiceBtn').textContent = voice.active ? '📴 Leave voice' : '🎧 Join voice';
+    $('micBtn').hidden = !room || !voice.active;
+    $('micBtn').textContent = voice.muted ? '🙊 Unmute' : '🎤 Mute';
+  }
+
   /* ---------- sound ---------- */
 
   let audioContext = null;
@@ -128,6 +144,7 @@
         for (const line of lines) {
           const message = JSON.parse(line);
           if (message.type === 'state') update(message);
+          if (message.type === 'signal') voice.onSignal(message.from, message.data);
         }
       }
     } catch (e) {
@@ -155,7 +172,9 @@
   async function setupGoogle() {
     let clientId = '';
     try {
-      clientId = (await (await fetch('/config')).json()).googleClientId;
+      const config = await (await fetch('/config')).json();
+      clientId = config.googleClientId;
+      iceServers = config.iceServers || [];
     } catch (e) {
       $('signinHelp').textContent = 'The game server is not running. Start it with: node server.js';
       return;
@@ -179,6 +198,8 @@
     token = null;
     room = null;
     me = null;
+    voice.stop();
+    renderVoiceButtons();
     store.remove('thulla.token');
     if (stream) stream.abort();
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
@@ -238,6 +259,7 @@
     room.seats.forEach((seat, i) => {
       const li = document.createElement('li');
       const tags = [i === room.you ? 'you' : '', seat.host ? 'host' : '', seat.away ? 'disconnected' : ''].filter(Boolean);
+      if (seat.voice) tags.push('🎤');
       li.append(avatar(seat), element('span', seat.name + (tags.length ? ` (${tags.join(', ')})` : ''), 'grow'));
       if (room.host && i !== room.you) {
         const remove = element('button', 'Remove');
@@ -247,12 +269,17 @@
       }
       list.append(li);
     });
+    const full = room.seats.length >= room.size;
     $('hostControls').hidden = !room.host;
-    $('botBtn').disabled = room.seats.length >= 8;
-    $('startBtn').disabled = room.seats.length < 3;
-    $('lobbyHint').textContent = room.seats.length < 3
-      ? `Thulla needs at least 3 players (${room.seats.length} here).`
-      : room.host ? `${room.seats.length} players ready.` : 'Waiting for the host to start…';
+    $('botBtn').disabled = full;
+    $('startBtn').disabled = !full;
+    // The deck choice appears once everyone has joined.
+    $('deckRow').hidden = !full;
+    $('deckInput').value = String(room.decks);
+    $('deckInput').disabled = !room.host;
+    $('lobbyHint').textContent = !full
+      ? `${room.seats.length} of ${room.size} players joined.`
+      : room.host ? 'Everyone is here. Choose the decks and start.' : 'Everyone is here. Waiting for the host to start…';
   }
 
   /* ---------- table ---------- */
@@ -284,7 +311,7 @@
     const game = room.game;
     const el = element('div', '', 'plate');
     const title = element('b', '');
-    title.append(avatar(room.seats[i]), nameOf(i));
+    title.append(avatar(room.seats[i]), nameOf(i) + (room.seats[i].voice ? ' 🎤' : ''));
     const place = game.safe.indexOf(i);
     const count = game.players[i].count;
     let info = `${count} card${count === 1 ? '' : 's'}`;
@@ -458,6 +485,8 @@
       show('game');
       renderGame();
     }
+    voice.sync(room);
+    renderVoiceButtons();
     // Someone who opened an invite link goes straight into that lobby once.
     if (invite && token) {
       const code = invite;
@@ -469,7 +498,10 @@
 
   /* ---------- buttons ---------- */
 
-  $('createBtn').addEventListener('click', () => act('create', { drawWhenEmpty: $('drawInput').checked }));
+  $('createBtn').addEventListener('click', () => act('create', { players: Number($('sizeInput').value), drawWhenEmpty: $('drawInput').checked }));
+  $('deckInput').addEventListener('change', () => act('setDecks', { decks: Number($('deckInput').value) }));
+  $('voiceBtn').addEventListener('click', () => (voice.active ? voice.leave() : voice.start()));
+  $('micBtn').addEventListener('click', () => voice.toggleMute());
   $('joinForm').addEventListener('submit', (event) => {
     event.preventDefault();
     act('join', { code: $('codeInput').value });

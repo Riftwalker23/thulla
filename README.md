@@ -1,6 +1,6 @@
 # Thulla online
 
-Sign in with Google, create a lobby, share the 5-letter code, play Thulla with friends (3 to 8 players; computer players can fill empty seats).
+Sign in with Google, create a lobby for 3 to 8 players, share the 5-letter code, choose 1 to 4 decks once everyone has joined, and play Thulla with live voice chat. Computer players can fill empty seats.
 
 ## 1. Get a Google Client ID (once, free)
 
@@ -32,6 +32,11 @@ Open http://localhost:3000. Opening `index.html` by double-click no longer works
 - Start command: `node server.js`
 - Environment variables: `GOOGLE_CLIENT_ID`, and `SESSION_SECRET` (any long random text)
 - Run a single instance: lobbies are kept in memory.
+
+## Voice chat
+
+Press **Join voice** in a lobby or game and allow the microphone. Audio goes directly between players (WebRTC), so it needs `https` (or `localhost`).
+Some mobile and office networks block direct connections. For those, add a TURN relay from a provider in an `ICE_SERVERS` environment variable (a JSON list in the WebRTC `iceServers` format, including the free STUN entry you still want).
 
 ## Good to know
 

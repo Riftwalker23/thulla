@@ -33,7 +33,7 @@ header {
   padding: 10px 16px;
 }
 
-h1 { font-size: 1.35rem; letter-spacing: 1px; }
+h1 { font-size: 1.35rem; letter-spacing: 1px; white-space: nowrap; }
 h1 span { color: var(--gold); }
 
 button {
@@ -335,3 +335,6 @@ button:disabled:not(.card) { opacity: .45; cursor: default; }
 main#game { flex: 1; }
 #googleButton { display: flex; justify-content: center; min-height: 44px; }
 header .actions { flex-wrap: wrap; justify-content: flex-end; }
+
+/* Big hands (several decks) scroll instead of pushing the table off screen. */
+#hand { max-height: 36vh; overflow-y: auto; }
