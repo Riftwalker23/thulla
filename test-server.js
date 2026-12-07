@@ -3,7 +3,7 @@
 'use strict';
 const assert = require('assert');
 const crypto = require('crypto');
-const { createApp } = require('./server.js');
+const { createApp, voiceServers } = require('./server.js');
 const { googleVerifier, sessions } = require('./auth.js');
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -98,7 +98,13 @@ async function checkGame() {
     assert.strictEqual((await fetch(base + secret)).status, 404, secret);
   }
 
+  const relay = voiceServers({ TURN_URLS: 'turn:a:80, turns:a:443', TURN_USERNAME: 'u', TURN_CREDENTIAL: 'p' });
+  assert.deepStrictEqual(relay[1], { urls: ['turn:a:80', 'turns:a:443'], username: 'u', credential: 'p' });
+  assert.strictEqual(voiceServers({}).length, 1);
+  assert.ok(!('iceServers' in await (await fetch(base + '/config')).json()), 'relay details are not public');
+
   const host = await player('Host');
+  assert.deepStrictEqual(host.state.iceServers, []);
   const friend = await player('Friend');
   const third = await player('Third');
   assert.match((await host.act('create', { players: 12 })).error, /3 to 8/);

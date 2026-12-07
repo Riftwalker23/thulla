@@ -174,7 +174,6 @@
     try {
       const config = await (await fetch('/config')).json();
       clientId = config.googleClientId;
-      iceServers = config.iceServers || [];
     } catch (e) {
       $('signinHelp').textContent = 'The game server is not running. Start it with: node server.js';
       return;
@@ -472,6 +471,7 @@
 
   function update(message) {
     me = message.me;
+    iceServers = message.iceServers;
     room = message.room;
     if (!room) {
       seen = null;

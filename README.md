@@ -36,7 +36,11 @@ Open http://localhost:3000. Opening `index.html` by double-click no longer works
 ## Voice chat
 
 Press **Join voice** in a lobby or game and allow the microphone. Audio goes directly between players (WebRTC), so it needs `https` (or `localhost`).
-Some mobile and office networks block direct connections. For those, add a TURN relay from a provider in an `ICE_SERVERS` environment variable (a JSON list in the WebRTC `iceServers` format, including the free STUN entry you still want).
+Some mobile and office networks block direct connections ("Voice could not connect to one player"). For those you need a TURN relay from a provider. Set these three environment variables on your host (never commit them):
+
+- `TURN_URLS`: the `turn:` / `turns:` addresses, separated by commas
+- `TURN_USERNAME`
+- `TURN_CREDENTIAL`
 
 ## Good to know
 

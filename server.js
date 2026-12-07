@@ -30,6 +30,21 @@ function readJson(file, fallback) {
   }
 }
 
+const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
+
+/* Servers that help two browsers reach each other for voice chat. A TURN relay is
+   needed when their networks block a direct connection. */
+function voiceServers(env) {
+  const list = [STUN];
+  const urls = (env.TURN_URLS || '').split(/[\s,]+/).filter(Boolean);
+  if (urls.length && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
+    list.push({ urls, username: env.TURN_USERNAME.trim(), credential: env.TURN_CREDENTIAL.trim() });
+  } else if (urls.length || env.TURN_USERNAME || env.TURN_CREDENTIAL) {
+    console.warn('Voice relay ignored: set TURN_URLS, TURN_USERNAME and TURN_CREDENTIAL together.');
+  }
+  return list;
+}
+
 /* Settings that may be missing on a fresh machine live in config.json or the environment. */
 function loadConfig() {
   const file = readJson(path.join(__dirname, 'config.json'), {});
@@ -41,9 +56,8 @@ function loadConfig() {
     if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'));
     secret = fs.readFileSync(secretFile, 'utf8');
   }
-  const ice = process.env.ICE_SERVERS ? JSON.parse(process.env.ICE_SERVERS) : file.iceServers;
   return {
-    iceServers: ice,
+    iceServers: voiceServers(process.env),
     clientId: process.env.GOOGLE_CLIENT_ID || file.googleClientId || '',
     port: Number(process.env.PORT) || 3000,
     accountsFile: path.join(dataDir, 'accounts.json'),
@@ -57,7 +71,7 @@ function createApp(options) {
   const session = sessions(options.secret || crypto.randomBytes(32).toString('hex'));
   const delay = { bot: 800, clean: 1500, thulla: 2600, away: 30000, abandoned: 30 * 60 * 1000, ...options.delays };
   const accountsFile = options.accountsFile || null;
-  const iceServers = options.iceServers || [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const iceServers = options.iceServers || [STUN];
 
   const accounts = accountsFile ? readJson(accountsFile, {}) : {};
   const rooms = new Map();       // code -> room
@@ -126,7 +140,8 @@ function createApp(options) {
 
   function stateMessage(userId) {
     const room = rooms.get(roomOf.get(userId));
-    return { type: 'state', me: profile(userId), room: room ? viewFor(room, userId) : null };
+    // Relay passwords go only to signed-in people who are in a lobby.
+    return { type: 'state', me: profile(userId), room: room ? viewFor(room, userId) : null, iceServers: room ? iceServers : [] };
   }
 
   function broadcast(room) {
@@ -447,7 +462,7 @@ function createApp(options) {
   async function handle(req, res) {
     const { pathname } = new URL(req.url, 'http://localhost');
 
-    if (req.method === 'GET' && pathname === '/config') return reply(res, 200, { googleClientId: clientId, iceServers });
+    if (req.method === 'GET' && pathname === '/config') return reply(res, 200, { googleClientId: clientId });
 
     if (req.method === 'GET' && Object.hasOwn(STATIC, pathname)) {
       const [file, type] = STATIC[pathname];
@@ -502,7 +517,7 @@ function createApp(options) {
   return server;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, voiceServers };
 
 if (require.main === module) {
   const config = loadConfig();
